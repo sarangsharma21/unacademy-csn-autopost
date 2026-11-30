@@ -96,7 +96,9 @@ def resolve_api_host(access_token: str) -> str:
     explicit = os.getenv("IG_API_HOST", "").strip()
     if explicit:
         return explicit.rstrip("/")
-    if access_token.startswith("EAA"):
+    # Meta Graph / Unified Login System-User tokens start with "EA..." (e.g. EAA, EAG)
+    # and use graph.facebook.com; standalone Instagram Login tokens start with "IG...".
+    if access_token.startswith("EA"):
         return "https://graph.facebook.com"
     return "https://graph.instagram.com"
 
@@ -318,8 +320,9 @@ def publish_post(ig_user_id: str, access_token: str, post: dict[str, Any]) -> st
 
 def refresh_ig_login_token(access_token: str, write_github_env: bool = False) -> str:
     """Refresh a long-lived graph.instagram.com token (valid 60 days)."""
-    if access_token.startswith("EAA"):
-        raise RuntimeError("Facebook Login tokens (EAA...) cannot be refreshed via ig_refresh_token.")
+    if access_token.startswith("EA"):
+        print("Token is a Meta Graph / System-User token (EA...); ig_refresh_token rotation is not needed.")
+        return access_token
     resp = requests.get(
         "https://graph.instagram.com/refresh_access_token",
         params={"grant_type": "ig_refresh_token", "access_token": access_token},
@@ -374,6 +377,8 @@ def main() -> int:
 
     post = select_next_post(queue, args.post_id or None)
     if not post:
+        if args.dry_run and ig_user_id and access_token:
+            verify_credentials(ig_user_id, access_token)
         print("No pending due posts in queue.json. Nothing to publish today.")
         return 0
 
