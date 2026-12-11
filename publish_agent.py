@@ -22,7 +22,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
@@ -36,6 +36,8 @@ BASE_DIR = Path(__file__).resolve().parent
 QUEUE_FILE = BASE_DIR / os.getenv("QUEUE_FILE", "queue.json")
 READY_DIR = BASE_DIR / "posts" / "ready"
 API_VERSION = os.getenv("IG_API_VERSION", "v21.0")
+POST_INTERVAL_DAYS = int(os.getenv("POST_INTERVAL_DAYS", "2"))
+IST = timezone(timedelta(hours=5, minutes=30))
 CONTAINER_POLL_SECONDS = 5
 CONTAINER_MAX_WAIT_SECONDS = 120
 
@@ -123,6 +125,32 @@ def validate_jpeg(image_path: Path) -> tuple[int, int, int]:
                 "Run `python prepare_images.py` first."
             )
     return w, h, size_bytes
+
+
+def get_last_published_date_ist(queue: list[dict[str, Any]]) -> Optional[datetime.date]:
+    """Return the most recent published_at date in IST across all queue items."""
+    dates = []
+    for item in queue:
+        ts = item.get("published_at")
+        if not ts:
+            continue
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        dates.append(dt.astimezone(IST).date())
+    return max(dates) if dates else None
+
+
+def is_interval_due(queue: list[dict[str, Any]], interval_days: int) -> tuple[bool, str]:
+    """Enforce N-day spacing between published posts in IST."""
+    last_date = get_last_published_date_ist(queue)
+    if last_date is None:
+        return True, "No posts published yet; first post is due immediately."
+    today_ist = datetime.now(IST).date()
+    days_since = (today_ist - last_date).days
+    next_due = last_date + timedelta(days=interval_days)
+    if days_since >= interval_days:
+        return True, f"Last posted on {last_date} ({days_since} days ago >= {interval_days}). Due today ({today_ist})."
+    remaining = interval_days - days_since
+    return False, f"Last posted on {last_date} ({days_since} day(s) ago). Next post due in {remaining} day(s) on {next_due}."
 
 
 def is_due(item: dict[str, Any], now_utc: datetime) -> bool:
@@ -241,6 +269,13 @@ def create_single_image_container(
     alt_text: str = "",
     is_carousel_item: bool = False,
 ) -> str:
+    head = requests.head(image_url, allow_redirects=True, timeout=20)
+    if head.status_code >= 400:
+        raise RuntimeError(
+            f"Public image URL returned HTTP {head.status_code} ({image_url}). "
+            "Ensure the repository is public or PUBLIC_MEDIA_BASE_URL is configured."
+        )
+
     payload: dict[str, Any] = {
         "image_url": image_url,
         "access_token": access_token,
@@ -249,8 +284,6 @@ def create_single_image_container(
         payload["is_carousel_item"] = "true"
     else:
         payload["caption"] = caption
-        if alt_text:
-            payload["alt_text"] = alt_text
 
     resp = requests.post(
         f"{api_host}/{API_VERSION}/{ig_user_id}/media",
@@ -356,6 +389,7 @@ def verify_credentials(ig_user_id: str, access_token: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Unacademy CSN Instagram Auto-Publisher")
     parser.add_argument("--dry-run", action="store_true", help="Validate queue and image without posting")
+    parser.add_argument("--force", action="store_true", help="Bypass the 2-day interval check")
     parser.add_argument("--post-id", default="", help="Optional specific post id from queue.json")
     parser.add_argument("--refresh-token", action="store_true", help="Refresh long-lived Instagram token")
     parser.add_argument("--write-github-env", action="store_true", help="Export refreshed token to GITHUB_ENV (masked)")
@@ -374,6 +408,12 @@ def main() -> int:
     queue = load_queue(QUEUE_FILE)
     if sync_new_images(queue) and not args.dry_run:
         save_queue(QUEUE_FILE, queue)
+
+    due, schedule_msg = is_interval_due(queue, POST_INTERVAL_DAYS)
+    print(f"[schedule] {schedule_msg}")
+    if not due and not args.force and not args.post_id and not args.dry_run:
+        print("[skip] Interval has not elapsed yet. Nothing to post today.")
+        return 0
 
     post = select_next_post(queue, args.post_id or None)
     if not post:

@@ -1,8 +1,8 @@
 """
 Auto-caption generator for Unacademy Centre, Chhatrapati Sambhajinagar (@unacademy_chh.sambhajinagar).
 
-Uses Gemini Vision when GEMINI_API_KEY is available, with a local Tesseract OCR +
-education topic-rule fallback when no API key is configured.
+Uses Gemini Vision when GEMINI_API_KEY is available, with a Tesseract OCR +
+topic-aware rule fallback when no API key is configured.
 """
 
 import base64
@@ -20,21 +20,64 @@ GEMINI_MODEL = os.getenv("GEMINI_CAPTION_MODEL", "gemini-2.5-flash")
 CONTACT_PHONE = "+91 9011800027"
 
 TOPIC_RULES: list[tuple[list[str], str, list[str]]] = [
-    (["neet", "mbbs", "medical", "biology", "doctor"], "neet", ["#NEETPrep", "#NEETUG", "#MedicalAspirants"]),
-    (["jee", "iit", "nit", "engineering", "physics", "maths"], "jee", ["#JEEPrep", "#IITJEE", "#EngineeringAspirants"]),
-    (["mht-cet", "mhtcet", "cet"], "cet", ["#MHTCET", "#MaharashtraCET", "#CETPrep"]),
-    (["foundation", "olympiad", "ntse", "class 8", "class 9", "class 10"], "foundation", ["#FoundationBatch", "#Class9", "#Class10"]),
-    (["unsat", "scholarship", "test", "mock"], "scholarship", ["#UNSAT", "#ScholarshipTest", "#UnacademyCentre"]),
-    (["result", "topper", "rank", "air", "score", "congratulations"], "result", ["#StudentSuccess", "#UnacademyResults", "#Toppers"]),
-    (["admission", "batch", "enroll", "enrol", "registration", "demo"], "admission", ["#AdmissionsOpen", "#NewBatch", "#OfflineCoaching"]),
-    (["board", "10th", "12th", "cbse", "ssc", "hsc"], "boards", ["#BoardExams", "#Class12", "#Class10"]),
+    (["scholarship", "90%"], "scholarship", ["#UnacademyScholarship", "#NEETPrep", "#JEEPrep"]),
+    (["demo class", "free offline demo"], "demo", ["#FreeDemoClass", "#OfflineCoaching", "#NEETJEE"]),
+    (["dropper", "repeater"], "dropper", ["#NEETDropper", "#JEERepeater", "#RankBooster"]),
+    (["counselling", "1-on-1"], "counselling", ["#AcademicCounselling", "#ParentsGuide", "#NEETJEE"]),
+    (["test series", "aits"], "test_series", ["#TestSeries", "#NEETMocks", "#JEEMocks"]),
+    (["visit unacademy", "centre"], "centre", ["#UnacademySambhajinagar", "#OfflineCoaching", "#LetsCrackIt"]),
+    (["organic", "sn1", "sn2", "named reaction", "aldol", "cannizzaro"], "organic", ["#OrganicChemistry", "#JEEPrep", "#NEETPrep"]),
+    (["electrostatics", "optics", "mechanics", "newton", "rotational", "thermodynamics", "numerical"], "physics", ["#JEEPhysics", "#NEETPhysics", "#PhysicsTips"]),
+    (["biology", "ncert", "mitosis", "meiosis", "mitochondria", "dna", "cardiac", "plant hormone"], "biology", ["#NEETBiology", "#NCERTBiology", "#NEETUG"]),
+    (["calculus", "maths", "high-yield", "high yield"], "maths", ["#JEEMaths", "#JEEMain2027", "#IITJEE"]),
+    (["inorganic", "periodic", "bonding", "vsepr", "mole", "electrochemistry"], "chemistry", ["#ChemistryPrep", "#JEENEET", "#NEET2027"]),
+    (["mht-cet", "mht cet", "cet"], "cet", ["#MHTCET", "#MaharashtraCET", "#JEEMain"]),
+    (["foundation", "class 8", "class 9", "class 10"], "foundation", ["#FoundationBatch", "#Class9", "#Class10"]),
+    (["board", "class 12"], "boards", ["#Class12Boards", "#NEET2027", "#JEE2027"]),
+    (["myth", "16-hour", "16 hour"], "myth", ["#MythVsReality", "#SmartStudy", "#NEETJEE"]),
+    (["burnout", "consistency", "low mock", "mindset", "study buddy", "post exam", "sunday mock"], "mindset", ["#AspirantMindset", "#StudentLife", "#LetsCrackIt"]),
+    (["parent"], "parents", ["#ParentsGuide", "#NEETJourney", "#JEEJourney"]),
+    (["mock", "omr", "negative marking", "error notebook", "mistake", "spaced", "exemplar", "exam", "toolkit"], "strategy", ["#ExamStrategy", "#TopperHabits", "#NEETJEE"]),
+    (["neet"], "neet", ["#NEET2027", "#NEETUG", "#MedicalAspirants"]),
+    (["jee"], "jee", ["#IITJEE2027", "#JEEMain", "#EngineeringAspirants"]),
 ]
+
+NOISE_PATTERNS = (
+    "unacademy",
+    "9011800027",
+    "letscrackit",
+    "sambhajinagar",
+    "mht-cet",
+    "foundation",
+    "what you get",
+)
 
 
 def clean_topic_from_filename(image_path: Path) -> str:
-    stem = re.sub(r"^[0-9]+[-_ ]*", "", image_path.stem)
+    stem = re.sub(r"^[0-9]+[-_ ]*(edu|promo|other)[-_ ]*", "", image_path.stem, flags=re.I)
+    stem = re.sub(r"^[0-9]+[-_ ]*", "", stem)
     stem = re.sub(r"[-_]+", " ", stem).strip()
-    return stem.title() if stem else "Unacademy Centre Chh. Sambhajinagar"
+    # Fix common uppercase acronyms
+    replacements = {
+        "Neet": "NEET",
+        "Jee": "JEE",
+        "Ncert": "NCERT",
+        "Sn1": "SN1",
+        "Sn2": "SN2",
+        "Dna": "DNA",
+        "Vsepr": "VSEPR",
+        "Moi": "MOI",
+        "Mht Cet": "MHT-CET",
+        "Pyqs": "PYQs",
+        "Omr": "OMR",
+        "Fbd": "FBD",
+        "Aits": "AITS",
+        "Unsat": "Scholarship Test",
+    }
+    title = stem.title() if stem else "Unacademy Centre Chh. Sambhajinagar"
+    for src, dst in replacements.items():
+        title = re.sub(rf"\b{re.escape(src)}\b", dst, title)
+    return title
 
 
 def extract_ocr_text(image_path: Path) -> str:
@@ -51,6 +94,27 @@ def extract_ocr_text(image_path: Path) -> str:
         return (proc.stdout or "").strip()
     except Exception:
         return ""
+
+
+def summarize_ocr_lines(ocr_text: str) -> str:
+    if not ocr_text:
+        return ""
+    kept: list[str] = []
+    for raw_line in ocr_text.splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip(" |-•●✓")
+        if len(line) < 18:
+            continue
+        low = line.lower()
+        if any(pat in low for pat in NOISE_PATTERNS):
+            continue
+        if re.fullmatch(r"[A-Z0-9 •.%+\-=/]+", line) and len(line) < 28:
+            continue
+        kept.append(line.rstrip(".,;:"))
+        if len(kept) >= 2:
+            break
+    if not kept:
+        return ""
+    return ". ".join(kept) + "."
 
 
 def generate_with_gemini(image_path: Path, api_key: str) -> Optional[dict[str, str]]:
@@ -104,10 +168,10 @@ def generate_with_gemini(image_path: Path, api_key: str) -> Optional[dict[str, s
 def generate_with_ocr_rules(image_path: Path) -> dict[str, str]:
     topic_label = clean_topic_from_filename(image_path)
     ocr_text = extract_ocr_text(image_path)
-    combined = f"{topic_label} {ocr_text}".lower()
+    combined = f"{image_path.stem} {topic_label} {ocr_text}".lower()
 
     matched_category = "general"
-    extra_tags = ["#NEETPrep", "#JEEPrep", "#OfflineCoaching"]
+    extra_tags = ["#NEETPrep", "#JEEPrep"]
     for keywords, category, tags in TOPIC_RULES:
         if any(kw in combined for kw in keywords):
             matched_category = category
@@ -121,59 +185,35 @@ def generate_with_ocr_rules(image_path: Path) -> dict[str, str]:
         if len(hashtags) == 4:
             break
 
-    snippet = ""
-    if ocr_text:
-        clean_ocr = re.sub(r"\s+", " ", ocr_text).strip()
-        words = [w for w in clean_ocr.split() if len(w) <= 24]
-        if len(words) >= 4:
-            snippet = " ".join(words[:18]).rstrip(".,;:") + "."
+    ocr_summary = summarize_ocr_lines(ocr_text)
+    is_promo = "_promo_" in image_path.stem.lower() or matched_category in (
+        "scholarship", "demo", "dropper", "counselling", "test_series", "centre"
+    )
+    is_other = "_other_" in image_path.stem.lower() or matched_category in (
+        "myth", "mindset", "parents"
+    )
 
-    if matched_category == "neet":
+    if is_promo:
         hook = f"{topic_label} at Unacademy Centre, Chhatrapati Sambhajinagar."
-        body = (f"{snippet} " if snippet else "") + (
-            "Structured offline NEET preparation with experienced faculty, regular mock tests, "
-            "and dedicated doubt-solving sessions."
-        )
-    elif matched_category == "jee":
-        hook = f"{topic_label} for IIT-JEE aspirants in Chhatrapati Sambhajinagar."
-        body = (f"{snippet} " if snippet else "") + (
-            "Build strong concepts in Physics, Chemistry, and Mathematics with offline classroom "
-            "mentoring and test series."
-        )
-    elif matched_category == "cet":
-        hook = f"{topic_label} for MHT-CET aspirants."
-        body = (f"{snippet} " if snippet else "") + (
-            "Focused speed, accuracy, and board-aligned practice at Unacademy Centre, Chh. Sambhajinagar."
-        )
-    elif matched_category == "foundation":
-        hook = f"{topic_label}: strong fundamentals start early."
-        body = (f"{snippet} " if snippet else "") + (
-            "Classroom coaching for Classes 8 to 10 covering Boards, Olympiads, and early NEET/JEE foundations."
-        )
-    elif matched_category == "scholarship":
-        hook = f"{topic_label} at Unacademy Centre, Chh. Sambhajinagar."
-        body = (f"{snippet} " if snippet else "") + (
-            "Test your preparation level and check scholarship eligibility for upcoming offline batches."
-        )
-    elif matched_category == "result":
-        hook = f"Proud moment at Unacademy Centre, Chhatrapati Sambhajinagar: {topic_label}."
-        body = (f"{snippet} " if snippet else "") + (
-            "Consistent hard work, daily practice, and personal mentorship make the difference."
-        )
-    elif matched_category == "admission":
-        hook = f"{topic_label} at Unacademy Centre, Chhatrapati Sambhajinagar."
-        body = (f"{snippet} " if snippet else "") + (
-            "Visit our Chh. Sambhajinagar centre for academic counselling, batch timings, and demo class details."
-        )
+        body = (
+            ocr_summary + " " if ocr_summary else ""
+        ) + "Structured offline classroom mentoring, daily doubt counters, and regular NTA-pattern tests built for serious aspirants."
+        cta = f"Call or WhatsApp {CONTACT_PHONE} or DM us to book your counselling slot."
+    elif is_other:
+        hook = f"{topic_label}: a quick reminder for every JEE & NEET aspirant."
+        body = (
+            ocr_summary + " " if ocr_summary else ""
+        ) + "Steady daily habits and calm execution always beat last-minute panic."
+        cta = f"Save this post and share it with your study partner! Connect with Unacademy CSN at {CONTACT_PHONE}."
     else:
-        hook = f"{topic_label} | Unacademy Centre, Chhatrapati Sambhajinagar."
-        body = (f"{snippet} " if snippet else "") + (
-            "Offline classroom coaching, regular assessments, and personal mentorship for NEET, JEE, MHT-CET, and Foundation."
-        )
+        hook = f"{topic_label} — quick revision guide for JEE & NEET."
+        body = (
+            ocr_summary + " " if ocr_summary else ""
+        ) + "Keep this high-yield concept checklist handy for your next mock test and daily NCERT revision."
+        cta = f"Save this post for revision! For offline batch details in Chh. Sambhajinagar, call {CONTACT_PHONE}."
 
-    cta = f"DM us or call {CONTACT_PHONE} for batch details and academic counselling."
     caption = f"{hook}\n\n{body}\n\n{cta}\n\n{' '.join(hashtags)}"
-    alt_text = f"Unacademy Centre Chhatrapati Sambhajinagar Instagram post about {topic_label}."
+    alt_text = f"Unacademy Centre Chhatrapati Sambhajinagar Instagram graphic on {topic_label}."
     return {"caption": caption, "alt_text": alt_text}
 
 

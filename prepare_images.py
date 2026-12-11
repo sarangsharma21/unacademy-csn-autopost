@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 BASE_DIR = Path(__file__).resolve().parent
-RAW_DIR = BASE_DIR / "posts" / "raw"
+RAW_DIRS = [BASE_DIR / "posts" / "raw", BASE_DIR / "unacademy csn posts"]
 READY_DIR = BASE_DIR / "posts" / "ready"
 
 SUPPORTED_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -75,15 +75,18 @@ def save_compliant_jpeg(img: Image.Image, dest_path: Path) -> int:
 
 
 def prepare_all() -> int:
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    for d in RAW_DIRS:
+        d.mkdir(parents=True, exist_ok=True)
     READY_DIR.mkdir(parents=True, exist_ok=True)
 
     raw_files = sorted(
-        p for p in RAW_DIR.iterdir()
+        p
+        for raw_dir in RAW_DIRS
+        for p in raw_dir.iterdir()
         if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS
     )
     if not raw_files:
-        print("No raw images found in posts/raw/.")
+        print("No raw images found in posts/raw/ or 'unacademy csn posts/'.")
         return 0
 
     converted = 0

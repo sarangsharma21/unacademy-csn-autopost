@@ -1,17 +1,13 @@
 # Unacademy CSN Instagram Auto-Poster (`@unacademy_chh.sambhajinagar`)
 
-Automated Instagram posting pipeline for **Unacademy Centre, Chhatrapati Sambhajinagar** using **GitHub Actions** and Meta's **Instagram API with Instagram Login** (`graph.instagram.com`) — no Facebook Page link required.
+Automated **every-2-days** Instagram posting pipeline for **Unacademy Centre, Chhatrapati Sambhajinagar** using **GitHub Actions** and Meta's **Instagram API (Unified Login)** — no Facebook Page link required.
 
-## How It Works
-1. Drop raw `.png`, `.jpg`, or `.webp` graphics into `posts/raw/` (or add entries directly to `queue.json` for single images, carousels, or Reels).
-2. On schedule (daily at **6:00 PM IST / 12:30 UTC**) or manual trigger (`workflow_dispatch`):
-   - `prepare_images.py` converts images to Instagram-compliant sRGB JPEGs (`posts/ready/`).
-   - `publish_agent.py` auto-generates captions (using Gemini Vision if `GEMINI_API_KEY` is set, or OCR + topic rules otherwise) when `caption` is blank.
-   - Publishes the next pending post to `@unacademy_chh.sambhajinagar` via `graph.instagram.com` and records the result in `queue.json`.
+## Schedule & Content Mix
+- **50 Branded Graphics** in `unacademy csn posts/` (`1080 × 1350` PNGs, 30 Educational + 10 Promotional + 10 Other) and Instagram-ready JPEGs in `posts/ready/`.
+- **Cadence:** Publishes **1 post every 2 days at 6:00 PM IST (`12:30 UTC`)** automatically (`POST_INTERVAL_DAYS=2` enforced in IST by `publish_agent.py`).
+- **Auto-Captioning:** `auto_caption.py` automatically reads each graphic via Tesseract OCR (or Gemini Vision when `GEMINI_API_KEY` is configured) and generates a tailored caption + hashtags right before publishing.
 
-## GitHub Secrets Required
-- `IG_USER_ID` — Instagram account numeric ID for `@unacademy_chh.sambhajinagar`
-- `IG_ACCESS_TOKEN` — Long-lived Instagram User Access Token (`IG...`)
-- `GEMINI_API_KEY` *(optional)* — For AI vision-based captions
-- `GH_PAT` *(optional)* — Fine-grained GitHub PAT with `Secrets: Read and write` so `refresh-token.yml` auto-updates `IG_ACCESS_TOKEN` every month
-- `CLOUDINARY_CLOUD_NAME` & `CLOUDINARY_UPLOAD_PRESET` *(optional)* — Required only if you make this repo private
+## GitHub Secrets
+- `IG_USER_ID` — Instagram Business Account ID (`17841472815206817`)
+- `IG_ACCESS_TOKEN` — Meta Unified Login System-User Access Token
+- `GEMINI_API_KEY` *(optional)* — For Gemini Vision captions (falls back to Tesseract OCR + Unacademy CSN rules)
