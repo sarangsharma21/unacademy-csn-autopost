@@ -168,14 +168,22 @@ def generate_with_gemini(image_path: Path, api_key: str) -> Optional[dict[str, s
 def generate_with_ocr_rules(image_path: Path) -> dict[str, str]:
     topic_label = clean_topic_from_filename(image_path)
     ocr_text = extract_ocr_text(image_path)
-    combined = f"{image_path.stem} {topic_label} {ocr_text}".lower()
+    ocr_summary = summarize_ocr_lines(ocr_text)
+    stem_low = image_path.stem.lower()
+    combined = f"{stem_low} {topic_label} {ocr_summary}".lower()
 
     matched_category = "general"
     extra_tags = ["#NEETPrep", "#JEEPrep"]
-    for keywords, category, tags in TOPIC_RULES:
-        if any(kw in combined for kw in keywords):
-            matched_category = category
-            extra_tags = tags
+    # Check filename + topic first for category-specific tags, then OCR summary
+    for target in (f"{stem_low} {topic_label}".lower(), combined):
+        found = False
+        for keywords, category, tags in TOPIC_RULES:
+            if any(kw in target for kw in keywords):
+                matched_category = category
+                extra_tags = tags
+                found = True
+                break
+        if found:
             break
 
     hashtags = ["#UnacademyCSN", "#ChhatrapatiSambhajinagar"]
@@ -185,13 +193,15 @@ def generate_with_ocr_rules(image_path: Path) -> dict[str, str]:
         if len(hashtags) == 4:
             break
 
-    ocr_summary = summarize_ocr_lines(ocr_text)
-    is_promo = "_promo_" in image_path.stem.lower() or matched_category in (
-        "scholarship", "demo", "dropper", "counselling", "test_series", "centre"
-    )
-    is_other = "_other_" in image_path.stem.lower() or matched_category in (
-        "myth", "mindset", "parents"
-    )
+    if "_promo_" in stem_low:
+        is_promo, is_other = True, False
+    elif "_other_" in stem_low:
+        is_promo, is_other = False, True
+    elif "_edu_" in stem_low:
+        is_promo, is_other = False, False
+    else:
+        is_promo = matched_category in ("scholarship", "demo", "dropper", "counselling", "test_series", "centre")
+        is_other = matched_category in ("myth", "mindset", "parents")
 
     if is_promo:
         hook = f"{topic_label} at Unacademy Centre, Chhatrapati Sambhajinagar."
